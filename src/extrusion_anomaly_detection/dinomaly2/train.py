@@ -1,3 +1,4 @@
+import argparse
 from functools import partial
 
 import torch
@@ -7,9 +8,11 @@ from torch.utils.data import DataLoader, default_collate
 from tqdm import tqdm
 from transformers import AutoImageProcessor
 
-from extrusion_anomaly_detection.data.dataset import CaxtonDataset
+from extrusion_anomaly_detection.data.dataset import Adam3DDataset, CaxtonDataset
 from extrusion_anomaly_detection.dinomaly2.model import Dinomaly2
 from extrusion_anomaly_detection.evaluation.evaluation import evaluate
+
+DATASETS = {"caxton": CaxtonDataset, "3dadam": Adam3DDataset}
 
 
 def collate_fn(batch, processor):
@@ -27,7 +30,7 @@ class CosineDistance(nn.CosineSimilarity):
 
 
 class Trainer:
-    def __init__(self):
+    def __init__(self, dataset_cls=CaxtonDataset):
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
 
         self.model = Dinomaly2().to(self.device)
@@ -43,7 +46,7 @@ class Trainer:
         )
         collate = partial(collate_fn, processor=processor)
 
-        train_dataset = CaxtonDataset()
+        train_dataset = dataset_cls()
         self.train_dataloader = DataLoader(
             train_dataset,
             collate_fn=collate,
@@ -52,7 +55,7 @@ class Trainer:
             shuffle=True,
         )
 
-        eval_dataset = CaxtonDataset(split="test")
+        eval_dataset = dataset_cls(split="test")
         self.eval_dataloader = DataLoader(
             eval_dataset, collate_fn=collate, batch_size=16, num_workers=1
         )
@@ -80,7 +83,11 @@ class Trainer:
 
 
 def main():
-    trainer = Trainer()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dataset", choices=DATASETS, default="caxton")
+    args = parser.parse_args()
+
+    trainer = Trainer(DATASETS[args.dataset])
     trainer.fit()
 
 

@@ -11,7 +11,7 @@ from tqdm import tqdm
 
 def evaluate(model, dataloader, device, threshold=None):
     fault_names = ("flow_rate", "feed_rate", "hotend", "z_offset")
-    scores, faults = [], []
+    scores, faults, labels = [], [], []
 
     model.eval()
     with torch.inference_mode():
@@ -19,21 +19,31 @@ def evaluate(model, dataloader, device, threshold=None):
             image = image.to(device)
             scores.append(model.score(image).reshape(-1).cpu())
 
+            if "label" in parameters:
+                labels.append(parameters["label"])
+                continue
+
             batch_faults = torch.column_stack(
                 [parameters[f"{name}_class"] != 1 for name in fault_names]
             )
             faults.append(batch_faults)
 
     scores = torch.cat(scores).numpy()
-    faults = torch.cat(faults).numpy()
-    labels = faults.any(axis=1).astype(int)
+    if labels:
+        # datasets with a binary label (3D-ADAM): no breakdown by fault
+        labels = torch.cat(labels).numpy().astype(int)
+        per_fault = {}
+    else:
+        faults = torch.cat(faults).numpy()
+        labels = faults.any(axis=1).astype(int)
+        per_fault = dict(zip(fault_names, faults.T))
 
     metrics = {
         "auroc": roc_auc_score(labels, scores),
         "ap": average_precision_score(labels, scores),
     }
 
-    for name, is_fault in zip(fault_names, faults.T):
+    for name, is_fault in per_fault.items():
         eval_mask = (labels == 0) | is_fault
         y_true = labels[eval_mask]
         y_score = scores[eval_mask]

@@ -1,5 +1,7 @@
 __pycache__/
 dataset
 dataset_resized
+dataset_3dadam
+dataset_3dadam_raw
 models
 results

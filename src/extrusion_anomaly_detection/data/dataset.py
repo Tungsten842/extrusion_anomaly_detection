@@ -7,8 +7,12 @@ from torchcodec.decoders import decode_image
 
 
 class CaxtonDataset(Dataset):
-    def __init__(self, split: Literal["train", "test", "val"] = "train"):
-        self.df = pl.read_csv(Path("dataset_resized") / f"{split}.csv")
+    def __init__(
+        self,
+        split: Literal["train", "test", "val"] = "train",
+        root: str = "dataset_resized",
+    ):
+        self.df = pl.read_csv(Path(root) / f"{split}.csv")
         self.rows = self.df.to_dicts()
 
         self.parameter_columns = [
@@ -26,3 +30,13 @@ class CaxtonDataset(Dataset):
         parameters = {col: row[col] for col in self.parameter_columns}
 
         return image, parameters
+
+
+class Adam3DDataset(CaxtonDataset):
+    """3D-ADAM, see data/preprocess_3dadam.py.
+
+    Parameters: part, defect ("" for normal images), object, label (1 = anomaly).
+    """
+
+    def __init__(self, split: Literal["train", "test", "val"] = "train"):
+        super().__init__(split, root="dataset_3dadam")
