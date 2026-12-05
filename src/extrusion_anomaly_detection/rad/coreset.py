@@ -8,7 +8,7 @@ import numpy as np
 import torch
 from tqdm import tqdm
 
-from extrusion_anomaly_detection.data.dataset import CaxtonDataset
+from extrusion_anomaly_detection.data.dataset import Adam3DDataset
 from extrusion_anomaly_detection.rad import CORESET_DIR
 from extrusion_anomaly_detection.rad.bank import CoresetBank
 from extrusion_anomaly_detection.rad.memory_bank import BATCH_SIZE, make_loader
@@ -189,7 +189,7 @@ def main():
     dtype = torch.float16 if device == "cuda" else torch.float32
     extractor = FeatureExtractor(dtype=dtype).to(device)
     coreset = build_coreset(
-        CaxtonDataset("train"),
+        Adam3DDataset("train"),
         extractor,
         args.out,
         args.ratio,

@@ -1,5 +1,3 @@
-import zipfile
-from collections import defaultdict
 from pathlib import Path
 
 import polars as pl
@@ -9,15 +7,11 @@ from torchvision.transforms import v2
 from tqdm import tqdm
 
 
-def process_image(img_path, split, output_dir, transform, archive):
-    path = Path(img_path[15:])
-    image_name = f"{path.parent.name}/{path.name}"
-
-    image = decode_image(archive.read(image_name))
+def process_image(img_path, output_path, transform):
+    image = decode_image(img_path)
 
     image = transform(image)
 
-    output_path = output_dir / split / path.with_suffix(".jpg")
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     JpegEncoder(image).to_file(
@@ -25,40 +19,96 @@ def process_image(img_path, split, output_dir, transform, archive):
         quality=99,
     )
 
-    return str(output_path)
+
+def parse_metadata(img_paths):
+    """Metadata from paths <part>/<split>/<good|defect>/rgb/<n>[_<copy>].png
+
+    copy is the letter (A-D) of the printed copy, "X" when the name has none.
+    """
+    path_parts = pl.col("img_path").str.split("/")
+    return (
+        pl.DataFrame({"img_path": img_paths})
+        .with_columns(
+            path_parts.list.get(-5).alias("part"),
+            path_parts.list.get(-3).alias("defect"),
+            pl.col("img_path")
+            .str.extract(r"_([A-Z])\.png$")
+            .fill_null("X")
+            .alias("copy"),
+        )
+        .with_columns(
+            (pl.col("defect") != "good").cast(pl.Int8).alias("label"),
+            pl.concat_str("part", "defect", "copy", separator="_").alias("object"),
+        )
+    )
 
 
-def make_split(df, print_ids, n_normal, n_anomalies_per_class=0, seed=0):
-    classes = ["flow_rate_class", "feed_rate_class", "hotend_class", "z_offset_class"]
-    is_normal = pl.all_horizontal(pl.col(classes) == 1)
+def assign_splits(df, seed):
+    # An object is a physical print: a normal copy (A-D) of a part, or a defective
+    # print. Normals: per part one copy to val, one to test, the others to train.
+    # Defective: per defect type half of the objects to val, half to test.
+    objects = (
+        df.select("object", "part", "defect", "label")
+        .unique()
+        .sort("object")
+        .sample(fraction=1.0, shuffle=True, seed=seed)
+    )
 
-    split_df = df.filter(pl.col("print_id").is_in(print_ids))
-    normal = split_df.filter(is_normal).sample(n=n_normal, shuffle=True, seed=seed)
+    is_normal = pl.col("label") == 0
+    group = pl.when(is_normal).then(pl.col("part")).otherwise(pl.col("defect"))
+    i = pl.int_range(pl.len()).over(group)
 
-    if n_anomalies_per_class == 0:
-        return normal
+    split = (
+        pl.when(is_normal & (i == 0))
+        .then(pl.lit("val"))
+        .when(is_normal & (i == 1))
+        .then(pl.lit("test"))
+        .when(is_normal)
+        .then(pl.lit("train"))
+        .when(i % 2 == 0)
+        .then(pl.lit("val"))
+        .otherwise(pl.lit("test"))
+    )
 
-    n_abnormal = pl.sum_horizontal([(pl.col(c) != 1).cast(pl.Int8) for c in classes])
-    single_faults = split_df.filter(n_abnormal == 1)
+    objects = objects.with_columns(split.alias("split"))
+    return df.join(
+        objects.select("object", "split"), on="object", maintain_order="left"
+    )
 
+
+def make_split(df, split, n_normal, n_anomalies_per_class, seed=0):
+    # rank the photos of each object at random and take the lowest ranks first,
+    # so every object gets about the same number of photos
+    split_df = (
+        df.filter(pl.col("split") == split)
+        .sample(fraction=1.0, shuffle=True, seed=seed)
+        .with_columns(pl.int_range(pl.len()).over("object").alias("rank"))
+        .sort("rank", maintain_order=True)
+    )
+
+    normal = split_df.filter(pl.col("label") == 0).head(n_normal)
+
+    defective = split_df.filter(pl.col("label") == 1)
     anomalies = pl.concat(
         [
-            single_faults.filter(pl.col(col) != 1).sample(
-                n=n_anomalies_per_class, shuffle=True, seed=seed
-            )
-            for col in classes
+            defective.filter(pl.col("defect") == defect).head(n_anomalies_per_class)
+            for defect in defective["defect"].unique().sort()
         ]
     )
 
-    return pl.concat([normal, anomalies]).sample(fraction=1.0, shuffle=True, seed=seed)
+    return (
+        pl.concat([normal, anomalies])
+        .drop("rank")
+        .sample(fraction=1.0, shuffle=True, seed=seed)
+    )
 
 
 def main():
-    csv_path = Path("dataset/caxton_dataset_final.csv")
+    raw_dir = Path("dataset")
     output_dir = Path("dataset_resized")
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    seed = 43
+    seed = 0
 
     transform = v2.Compose(
         [
@@ -67,32 +117,19 @@ def main():
         ]
     )
 
-    df = pl.read_csv(csv_path)
+    img_paths = sorted(str(p) for p in raw_dir.glob("*/*/*/rgb/*.png"))
+    df = parse_metadata(img_paths)
 
-    df = df.with_columns(
-        pl.col("img_path").str.split("/").list.get(-2).alias("print_id")
-    )
+    # a few normal images have no copy letter, so their object is unknown
+    df = df.filter((pl.col("label") == 1) | (pl.col("copy") != "X"))
 
-    train_pct = 0.70
-    val_pct = 0.15
-    test_pct = 0.15
+    df = assign_splits(df, seed)
 
-    prints = (
-        df["print_id"].unique().sort().sample(fraction=1.0, shuffle=True, seed=seed)
-    )
-    total_prints = len(prints)
-
-    n_train_prints = int(total_prints * train_pct)
-    n_val_prints = int(total_prints * val_pct)
-    n_test_prints = int(total_prints * test_pct)
-
-    train_prints = prints.slice(0, n_train_prints).to_list()
-    val_prints = prints.slice(n_train_prints, n_val_prints).to_list()
-    test_prints = prints.slice(n_train_prints + n_val_prints, n_test_prints).to_list()
-
-    train_df = make_split(df, train_prints, 3000, seed=seed)
-    val_df = make_split(df, val_prints, 900, 25, seed)
-    test_df = make_split(df, test_prints, 900, 25, seed)
+    # 6 types of anomalies, so 6 * 4 = 24 anomalies in val and test,
+    # and 216 normals, so 90% normal and 10% anomalies
+    train_df = df.filter(pl.col("split") == "train")
+    val_df = make_split(df, "val", 216, 4, seed)
+    test_df = make_split(df, "test", 216, 4, seed)
 
     splits = {
         "train": train_df,
@@ -102,25 +139,20 @@ def main():
 
     for split, split_df in splits.items():
         output_paths = [
-            str(output_dir / split / Path(row["img_path"][15:]).with_suffix(".jpg"))
-            for row in split_df.iter_rows(named=True)
+            output_dir / split / Path(img_path).relative_to(raw_dir).with_suffix(".jpg")
+            for img_path in split_df["img_path"]
         ]
-        split_df.with_columns(pl.Series("img_path", output_paths)).write_csv(
+
+        for img_path, output_path in zip(
+            tqdm(split_df["img_path"], desc=split), output_paths
+        ):
+            process_image(img_path, output_path, transform)
+
+        split_df.with_columns(
+            pl.Series("img_path", [str(p) for p in output_paths])
+        ).select("img_path", "part", "defect", "object", "label").write_csv(
             output_dir / f"{split}.csv"
         )
-
-    jobs = defaultdict(list)
-
-    for split, split_df in splits.items():
-        for row in split_df.iter_rows(named=True):
-            path = Path(row["img_path"][7:])
-            zip_path = path.parent.with_suffix(".zip")
-            jobs[zip_path].append((row["img_path"], split))
-
-    for zip_path, images in tqdm(jobs.items()):
-        with zipfile.ZipFile(zip_path, "r") as archive:
-            for img_path, split in images:
-                process_image(img_path, split, output_dir, transform, archive)
 
 
 if __name__ == "__main__":

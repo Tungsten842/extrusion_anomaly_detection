@@ -7,7 +7,7 @@ import polars as pl
 import torch
 from tqdm import tqdm
 
-from extrusion_anomaly_detection.data.dataset import CaxtonDataset
+from extrusion_anomaly_detection.data.dataset import Adam3DDataset
 from extrusion_anomaly_detection.rad import RESULTS_DIR
 from extrusion_anomaly_detection.rad.bank import MemoryBank, open_bank
 from extrusion_anomaly_detection.rad.memory_bank import build_memory_bank
@@ -63,7 +63,7 @@ def main():
 
     bank = open_bank(args.coreset, args.bank)
     suffix = "_coreset" if args.coreset else ""
-    dataset = CaxtonDataset(args.split)
+    dataset = Adam3DDataset(args.split)
     n_images = len(dataset)
 
     cache, extract_ms = load_features(args.split, dataset, bank.meta, device)

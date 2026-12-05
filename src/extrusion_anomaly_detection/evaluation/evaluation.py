@@ -1,3 +1,4 @@
+import numpy as np
 import torch
 from sklearn.metrics import (
     average_precision_score,
@@ -10,31 +11,27 @@ from tqdm import tqdm
 
 
 def evaluate(model, dataloader, device, threshold=None):
-    fault_names = ("flow_rate", "feed_rate", "hotend", "z_offset")
-    scores, faults = [], []
+    scores, labels, defects = [], [], []
 
     model.eval()
     with torch.inference_mode():
         for image, parameters in tqdm(dataloader):
             image = image.to(device)
             scores.append(model.score(image).reshape(-1).cpu())
-
-            batch_faults = torch.column_stack(
-                [parameters[f"{name}_class"] != 1 for name in fault_names]
-            )
-            faults.append(batch_faults)
+            labels.append(parameters["label"])
+            defects += parameters["defect"]
 
     scores = torch.cat(scores).numpy()
-    faults = torch.cat(faults).numpy()
-    labels = faults.any(axis=1).astype(int)
+    labels = torch.cat(labels).numpy()
+    defects = np.array(defects)
 
     metrics = {
         "auroc": roc_auc_score(labels, scores),
         "ap": average_precision_score(labels, scores),
     }
 
-    for name, is_fault in zip(fault_names, faults.T):
-        eval_mask = (labels == 0) | is_fault
+    for name in sorted(set(defects[labels == 1])):
+        eval_mask = (labels == 0) | (defects == name)
         y_true = labels[eval_mask]
         y_score = scores[eval_mask]
 

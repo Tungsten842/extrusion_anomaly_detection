@@ -21,13 +21,13 @@ LAYERS = (4, 7, 10, 12)
 
 
 def load_processor(model_id=MODEL_ID):
-    # images arrive already resized to 512 by CaxtonDataset: the processor
+    # images arrive already resized to 512 by Adam3DDataset: the processor
     # only rescales and normalizes, it does not resize to its default 224
     return AutoImageProcessor.from_pretrained(model_id, do_resize=False)
 
 
 def collate(batch, processor):
-    """DataLoader collate_fn for CaxtonDataset, bound to a processor with
+    """DataLoader collate_fn for Adam3DDataset, bound to a processor with
     functools.partial(collate, processor=load_processor()).
 
     Returns pixel_values float [B, 3, H, W] and the parameters collated as by

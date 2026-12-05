@@ -9,7 +9,7 @@ from torch.utils.data import DataLoader, default_collate
 from torchvision.transforms.v2 import functional as TF
 from tqdm import tqdm
 
-from extrusion_anomaly_detection.data.dataset import CaxtonDataset
+from extrusion_anomaly_detection.data.dataset import Adam3DDataset
 from extrusion_anomaly_detection.efficientAD import (
     MODEL_PATH,
     MODELS_DIR,
@@ -24,8 +24,6 @@ IMAGENET_MEAN = [0.485, 0.456, 0.406]  # p. 15, below Table 8
 IMAGENET_STD = [0.229, 0.224, 0.225]
 ITERATIONS = 70_000  # Algorithm 1, line 12
 LR_DECAY_ITERATION = 66_500  # Algorithm 1, lines 40-42
-# Same fault classes as data/preprocess_dataset.py
-FAULT_NAMES = ("flow_rate", "feed_rate", "hotend", "z_offset")
 SEED = 0
 
 
@@ -69,12 +67,6 @@ def hard_loss(teacher, student, quantile=0.999):
     return distance[distance >= d_hard].mean()
 
 
-def is_normal(parameters):
-    """True for images with no fault (all four classes equal to 1)."""
-    faults = [parameters[f"{name}_class"] != 1 for name in FAULT_NAMES]
-    return ~torch.stack(faults).any(dim=0)
-
-
 def loop_forever(dataloader):
     """Endless stream of batches: training is counted in iterations, not epochs."""
     while True:
@@ -103,7 +95,7 @@ class Trainer:
         # Training images stay in [0, 1]: the autoencoder augmentation must
         # happen before the normalization. Batch size 1 as in the paper (p. 14).
         self.train_dataloader = DataLoader(
-            CaxtonDataset(),
+            Adam3DDataset(),
             collate_fn=partial(collate_fn, normalized=False),
             batch_size=1,
             num_workers=1,
@@ -114,13 +106,13 @@ class Trainer:
         # because they go straight into the model.
         normalized_collate = partial(collate_fn, normalized=True)
         self.val_dataloader = DataLoader(
-            CaxtonDataset(split="val"),
+            Adam3DDataset(split="val"),
             collate_fn=normalized_collate,
             batch_size=16,
             num_workers=1,
         )
         self.eval_dataloader = DataLoader(
-            CaxtonDataset(split="test"),
+            Adam3DDataset(split="test"),
             collate_fn=normalized_collate,
             batch_size=16,
             num_workers=1,
@@ -148,7 +140,7 @@ class Trainer:
         self.model.eval()
         maps_st, maps_ae = [], []
         for image, parameters in tqdm(self.val_dataloader, desc="quantiles"):
-            normal = is_normal(parameters)
+            normal = parameters["label"] == 0
             map_st, map_ae = self.model.anomaly_maps(image[normal].to(self.device))
             maps_st.append(map_st.flatten().cpu())
             maps_ae.append(map_ae.flatten().cpu())
@@ -172,8 +164,8 @@ class Trainer:
 
             # Student-teacher pair on the original image (lines 14-20).
             # L_penalty on ImageNet images (lines 21-22) is left out on purpose:
-            # we tried it (Imagenette subset) and on CAXTON it lowered the
-            # normalized AP from 0.256 to 0.136 (z_offset counted as a fault).
+            # in our earlier tests (Imagenette subset) it lowered the normalized
+            # AP from 0.256 to 0.136.
             teacher, student_st, _, _ = self.model(normalize(image))
             loss_st = hard_loss(teacher, student_st)
 

@@ -6,7 +6,7 @@ from torch.utils.data import Dataset
 from torchcodec.decoders import decode_image
 
 
-class CaxtonDataset(Dataset):
+class Adam3DDataset(Dataset):
     def __init__(self, split: Literal["train", "test", "val"] = "train"):
         self.df = pl.read_csv(Path("dataset_resized") / f"{split}.csv")
         self.rows = self.df.to_dicts()

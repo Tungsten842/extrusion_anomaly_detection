@@ -9,7 +9,7 @@ from torch.utils.data import DataLoader, default_collate
 from tqdm import tqdm
 from transformers import AutoImageProcessor
 
-from extrusion_anomaly_detection.data.dataset import CaxtonDataset
+from extrusion_anomaly_detection.data.dataset import Adam3DDataset
 from extrusion_anomaly_detection.dinomaly2.model import Dinomaly2
 from extrusion_anomaly_detection.evaluation.evaluation import evaluate
 
@@ -76,7 +76,7 @@ class Trainer:
         )
         collate = partial(collate_fn, processor=processor)
 
-        train_dataset = CaxtonDataset()
+        train_dataset = Adam3DDataset()
         self.train_dataloader = DataLoader(
             train_dataset,
             collate_fn=collate,
@@ -86,7 +86,7 @@ class Trainer:
             pin_memory=True,
         )
 
-        eval_dataset = CaxtonDataset(split="val")
+        eval_dataset = Adam3DDataset(split="val")
         self.eval_dataloader = DataLoader(
             eval_dataset,
             collate_fn=collate,
@@ -95,7 +95,7 @@ class Trainer:
             pin_memory=True,
         )
 
-        test_dataset = CaxtonDataset(split="test")
+        test_dataset = Adam3DDataset(split="test")
         self.test_dataloader = DataLoader(
             test_dataset,
             collate_fn=collate,

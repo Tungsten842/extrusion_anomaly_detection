@@ -8,7 +8,7 @@ import torch
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
-from extrusion_anomaly_detection.data.dataset import CaxtonDataset
+from extrusion_anomaly_detection.data.dataset import Adam3DDataset
 from extrusion_anomaly_detection.rad import MODELS_DIR, RESULTS_DIR
 from extrusion_anomaly_detection.rad.bank import MemoryBank
 from extrusion_anomaly_detection.rad.model import (
@@ -101,7 +101,7 @@ def main():
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = torch.float16 if device == "cuda" else torch.float32
     extractor = FeatureExtractor(dtype=dtype).to(device)
-    dataset = CaxtonDataset(args.split)
+    dataset = Adam3DDataset(args.split)
 
     bank = build_memory_bank(dataset, extractor, out_dir, batch_size=args.batch_size)
 
