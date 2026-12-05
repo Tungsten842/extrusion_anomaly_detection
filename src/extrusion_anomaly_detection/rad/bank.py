@@ -12,7 +12,6 @@ class MemoryBank:
         self.directory = Path(directory)
         self.meta = meta
         self.layers = tuple(meta["layers"])
-        self.img_paths = meta["img_paths"]
         self._cls = cls
         self._patches = patches
 
@@ -70,7 +69,6 @@ class CoresetBank:
         self.directory = Path(directory)
         self.meta = meta
         self.layers = tuple(meta["layers"])
-        self.img_paths = meta["img_paths"]
         self._cls = cls
         self._vectors = vectors
         self._positions = positions
@@ -105,7 +103,7 @@ class CoresetBank:
         return self._vectors[layer], self._positions[layer]
 
 
-def open_bank(coreset=True, bank_dir=None):
+def open_bank(coreset=False, bank_dir=None):
     """Open the coreset or the full memory bank, from bank_dir or the default path."""
     if coreset:
         return CoresetBank.open(bank_dir or CORESET_DIR)
