@@ -2,7 +2,7 @@ from pathlib import Path
 
 from huggingface_hub import snapshot_download
 
-DEST = Path(__file__).parent.parent / "dataset"
+DEST = Path("dataset")
 
 
 def main():
