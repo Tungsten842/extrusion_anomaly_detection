@@ -140,20 +140,28 @@ class RADScorer(nn.Module):
 class RADModel(nn.Module):
     """RAD anomaly detector: pixel_values -> anomaly scores, higher = more anomalous.
 
-    coreset=True scores against the 1% coreset (~30 ms per image),
-    coreset=False against the full memory bank (~1 s per image).
-    Hyperparameters are the defaults of scoring.py. The model is built on cpu;
-    move it with .to(device). On cuda pass dtype=torch.float16: the banks were
-    extracted with the backbone in fp16.
+    coreset=False scores against the full memory bank (~90 ms per image,
+    backbone included), coreset=True against the 10% coreset (~70 ms per image).
+    bank_dir overrides the default bank path; k, rho and pool default to
+    scoring.py. The model is built on cpu; move it with .to(device). On cuda
+    pass dtype=torch.float16: the banks were extracted with the backbone in fp16.
     """
 
-    def __init__(self, coreset=True, dtype=torch.float32):
+    def __init__(
+        self,
+        coreset=False,
+        dtype=torch.float32,
+        bank_dir=None,
+        k=K,
+        rho=RHO,
+        pool=POOL,
+    ):
         super().__init__()
-        bank = open_bank(coreset)
+        bank = open_bank(coreset, bank_dir)
         self.extractor = FeatureExtractor(
             model_id=bank.meta["model_id"], layers=bank.meta["layers"], dtype=dtype
         )
-        self.scorer = RADScorer(bank)
+        self.scorer = RADScorer(bank, k=k, rho=rho, pool=pool)
 
     @torch.inference_mode()
     def forward(self, pixel_values):
