@@ -9,7 +9,7 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from extrusion_anomaly_detection.data.dataset import Adam3DDataset
-from extrusion_anomaly_detection.rad import MODELS_DIR, RESULTS_DIR
+from extrusion_anomaly_detection.rad import BANK_DIR
 from extrusion_anomaly_detection.rad.bank import MemoryBank
 from extrusion_anomaly_detection.rad.model import (
     FeatureExtractor,
@@ -89,25 +89,19 @@ def build_memory_bank(dataset, extractor, out_dir, batch_size=BATCH_SIZE):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--split", choices=["train", "val", "test"], default="train")
     parser.add_argument("--batch-size", type=int, default=BATCH_SIZE)
     args = parser.parse_args()
-
-    if args.split == "train":
-        out_dir = MODELS_DIR / "rad_bank"
-    else:
-        out_dir = RESULTS_DIR / f"features_{args.split}"
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = torch.float16 if device == "cuda" else torch.float32
     extractor = FeatureExtractor(dtype=dtype).to(device)
-    dataset = Adam3DDataset(args.split)
+    dataset = Adam3DDataset("train")
 
-    bank = build_memory_bank(dataset, extractor, out_dir, batch_size=args.batch_size)
+    bank = build_memory_bank(dataset, extractor, BANK_DIR, batch_size=args.batch_size)
 
     grid_h, grid_w = bank.meta["grid"]
     print(
-        f"saved {bank.n_images} images to {out_dir}: layers {list(bank.layers)}, "
+        f"saved {bank.n_images} images to {BANK_DIR}: layers {list(bank.layers)}, "
         f"{grid_h}x{grid_w} patches of dim {bank.meta['dim']}"
     )
 

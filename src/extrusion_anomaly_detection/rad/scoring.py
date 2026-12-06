@@ -3,8 +3,8 @@ import math
 import torch
 import torch.nn.functional as F
 
-K = 100
-RHO = 2
+K = 10
+RHO = 1
 POOL = "mean"
 TOP_PERCENT = 0.01
 IMAGE_SIZE = 512
