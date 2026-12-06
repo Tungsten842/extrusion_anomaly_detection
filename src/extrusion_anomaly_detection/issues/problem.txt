@@ -1,0 +1,191 @@
+Why one split of 3D-ADAM gives unreliable numbers
+=================================================
+
+1. How the data is made
+
+- 23 parts. Each part has 4 normal prints (copies A-D; tapa2m1 has 3) and
+  1-4 defective prints. 91 normal prints, 71 defective prints.
+  Since PR #8, 4m1_good_C is excluded before the split (EXCLUDED_OBJECTS in
+  preprocess_dataset.py), so 4m1 also has 3 copies.
+- Every print is photographed in ~16 views (fixed poses). The views of one
+  print are not independent samples: the print is the sample.
+- The copies of a part are printed with different filament colours and
+  photographed under different lighting (strong yellow light, almost dark
+  scenes). The object fills only 10-20% of the image; the rest is background
+  (green plate, perforated table, black screen), whose lighting changes too.
+  See test_results/test_on_rad/normal_copies.jpg and copies.py.
+
+  Mean brightness of view 000 (0-255), e.g.
+    4m2           A 30   B 82   C 141  D 141
+    4m1           A 101  B 128  C 49   D 123
+    helicalgear1  A 21   B 135  C 76   D 80
+
+2. What goes wrong with one split
+
+- train holds 2 normal prints per part (4m1, tapa2m1: 1). val and test hold
+  1 normal print per part and 24 of the 1169 defective images each.
+- A normal print whose colour or lighting is not in train scores like an
+  anomaly. With one normal print per part in val and in test, the result
+  depends on which print lands there.
+- Before PR #8, RAD on the repo split: val AUROC 0.950 / AP 0.691, test
+  0.825 / 0.325. One dark normal print, 4m1_good_C, drove the drop: all its
+  10 test images scored above the median anomaly; dropping it from test gave
+  0.865 / 0.657.
+- After PR #8 (4m1_good_C excluded, split drawn again with seed 0), RAD on
+  the repo split: val 0.904 / 0.504, test 0.889 / 0.764. The darkest copies
+  (4m2_good_A, helicalgear1_good_A) are now in val: the problem moved from
+  test to val.
+- This is a property of the data, not of RAD: any RGB model learns "normal"
+  from the appearance of the train prints.
+
+3. Proposed evaluation: 4 folds by print (kfold.py)
+
+- Normal prints: in fold f copy f -> test, copy f+1 -> val, rest -> train,
+  so every copy is in test once (parts with 3 copies: fold 3 repeats fold 0).
+  Defective prints: per defect type split into 4 groups, 2 groups -> test,
+  2 -> val. All 1169 defective images are used. 4m1_good_C is excluded as in
+  preprocess_dataset.py.
+- Report mean +- std over the folds of AUROC and of AP at 10% anomalies
+  (metrics.ap_at_prevalence: all test normals + random anomalies up to 10%,
+  averaged over 1000 draws). AP depends on the share of anomalies, so it must
+  be taken at a fixed share; 10% keeps the setting of the repo split.
+
+4. RAD results (rad/ defaults K=10, rho=1, mean)
+
+  fold        0      1      2      3      mean +- std
+  AUROC     0.886  0.714  0.882  0.878   0.840 +- 0.084
+  AP @10%   0.593  0.243  0.807  0.698   0.585 +- 0.244
+
+  (rad_kfold.py, test_results/test_on_rad/rad_kfold.csv)
+
+- The spread between folds (AP 0.24-0.81) is much larger than the noise of
+  the anomaly draw inside one fold (std 0.045-0.056). The worst fold is the
+  one with the B copies in test: the grippers under yellow light, 4m1_good_B,
+  tapa3m1_good_B and tapa4m1_good_B all score above the median anomaly.
+  In fold 0 it is 4m2_good_A, a very dark copy.
+- With 4m1_good_C still in the folds (before PR #8): AUROC 0.832 +- 0.077,
+  AP @10% 0.497 +- 0.186; fold 2, where it was in test, had AP 0.408 instead
+  of 0.807 (test_results/test_on_rad/before_pr8/rad_kfold.csv).
+- Checks done before PR #8, on the folds with 4m1_good_C
+  (test_results/test_on_rad/before_pr8/):
+  - drawing the repo protocol (216 normals + 4 anomalies per defect) 1000
+    times inside one fold gives AP std 0.05-0.07: a single draw adds noise
+    on top (kfold_repo_protocol_resampling.csv);
+  - grayscale (with brightness normalization or histogram equalization)
+    does not help: AP @10% 0.480 and 0.455 vs 0.499 in RGB; the unusual
+    prints stay unusual (kfold_test_metrics*.csv);
+  - cropping each image to the green plate makes it worse: AUROC 0.717 +-
+    0.030, AP @10% 0.235 +- 0.046 (kfold_test_metrics_crop.csv).
+
+5. How to run it on Dinomaly2 / EfficientAD
+
+  a) Build the folds once (a few minutes, writes dataset_resized/kfold/):
+
+       uv run --extra cuda python -m extrusion_anomaly_detection.issues.kfold
+
+  b) In dinomaly2/train.py (lines 79, 89, 98) or efficientAD/train.py
+     (lines 98, 109, 115) point the three datasets to a fold:
+
+       Adam3DDataset()              -> Adam3DDataset("kfold/fold0/train")
+       Adam3DDataset(split="val")   -> Adam3DDataset("kfold/fold0/val")
+       Adam3DDataset(split="test")  -> Adam3DDataset("kfold/fold0/test")
+
+     and train as usual, once per fold (fold0 ... fold3). The csv files have
+     the same columns as the repo ones; evaluate() works unchanged and its
+     AUROC is comparable across folds. Each run overwrites the saved model.
+     val and test hold ~60% anomalies; EfficientAD already takes its
+     quantiles from the val normals only.
+
+  c) For AP at 10% anomalies, after training on a fold:
+
+       from extrusion_anomaly_detection.issues.metrics import (
+           ap_at_prevalence, collect_scores)
+       scores, labels, _, _ = collect_scores(model, test_dataloader, device)
+       ap10, ap10_std = ap_at_prevalence(labels, scores)
+
+     Report mean +- std over the 4 folds, as in section 4.
+
+6. Test without a print (drop_prints.py)
+
+  To check the effect of given prints, drop them from the repo split:
+
+       uv run --extra cuda python -m extrusion_anomaly_detection.issues.drop_prints 4m2_good_A
+
+  It writes dataset_resized/without_<names>/{train,val,test}.csv. When the
+  prints are in val or test, train does not change and no retraining is
+  needed. In the train.py of a model change only the dataset that holds the
+  print, e.g.:
+
+       Adam3DDataset(split="val") -> Adam3DDataset("without_4m2_good_A/val")
+
+  This is how 4m1_good_C was checked before PR #8 (section 2). It is a
+  check, not a fix: dropping a normal print because a model fails on it uses
+  the evaluation set to choose the evaluation set.
+
+7. Files
+
+  Run every script from the repo root, after download_dataset.py and
+  preprocess_dataset.py.
+
+  copies.py
+    Prints the mean brightness of view 000 of every normal copy and saves
+    view 000 of copies A-D side by side (one row per part in PARTS) to
+    results/issues/copies.png.
+      uv run --extra cuda python -m extrusion_anomaly_detection.issues.copies
+
+  kfold.py
+    The 4-fold split of section 3. Normal prints, fold f: copy f -> test,
+    copy f+1 -> val, other copies -> train (parts with 3 copies repeat fold 0
+    in fold 3). Defective prints: per defect type shuffled (seed 0) and dealt
+    into 4 groups; groups f and f+1 -> test, the other two -> val. Normal
+    images without copy letter and EXCLUDED_OBJECTS are dropped, as in
+    preprocess_dataset.py. Images are resized as in preprocess_dataset.py to
+    dataset_resized/kfold/images/; the csv files go to
+    dataset_resized/kfold/fold{0..3}/{train,val,test}.csv, shuffled, with
+    the repo columns.
+      uv run --extra cuda python -m extrusion_anomaly_detection.issues.kfold
+
+  metrics.py
+    collect_scores(model, dataloader, device): same loop as
+    evaluation.evaluate(), returns numpy arrays scores, labels, defects,
+    objects. ap_at_prevalence(labels, scores, prevalence=0.1, n_draws=1000,
+    seed=0): keeps every normal image, draws anomalies at random until they
+    are `prevalence` of the set, returns (mean, std) of AP over the draws.
+
+  rad_kfold.py
+    RAD (rad/ model and defaults) on the 4 folds; needs kfold.py first. For
+    each fold it builds the bank from the fold's train images in
+    models/issues/rad_bank (4.6 GB, overwritten at each fold), scores the
+    fold's test images and reports AUROC and AP on all test images (~60%
+    anomalies), AP at 10% anomalies, and the normal prints whose images
+    score above the median anomaly. Writes results/issues/rad_kfold.csv.
+      uv run --extra cuda python -m extrusion_anomaly_detection.issues.rad_kfold
+
+  drop_prints.py
+    Copies dataset_resized/{train,val,test}.csv to
+    dataset_resized/without_<names>/ without the images of the given prints;
+    the images are not copied. See section 6.
+      uv run --extra cuda python -m extrusion_anomaly_detection.issues.drop_prints 4m2_good_A helicalgear1_good_A
+
+  test_results/test_on_rad/
+    rad_kfold.csv                output of rad_kfold.py (section 4)
+    repo_split_*_metrics.json    evaluate() on the repo split after PR #8
+    normal_copies.jpg            copies A-D side by side, 4 parts, 2 views
+    before_pr8/                  same results with 4m1_good_C, before PR #8:
+      rad_kfold.csv                rad_kfold.py output
+      repo_split_*                 repo split: evaluate() output (also with
+                                   the coreset and without 4m1_good_C), val
+                                   tuning grid, retrieval share same part
+      kfold_test_metrics.csv       per fold; "fixed" = repo defaults,
+                                   "chosen" = config tuned on the fold's val
+      kfold_test_metrics_gray_*    same with grayscale inputs
+      kfold_test_metrics_crop.csv  same with images cropped to the green plate
+      kfold_repo_protocol_resampling.csv
+
+8. Open points
+
+- The dataset also has an xyz map (3D coordinates per pixel) and pixel
+  ground-truth masks; we use RGB only. The defects are geometric, and xyz
+  does not depend on colour or lighting.
+- adam3d_cropped.zip in the HF repo holds the same images as the rgb/
+  folders (pixel-identical), so it adds nothing.
