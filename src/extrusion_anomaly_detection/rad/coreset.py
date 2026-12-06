@@ -160,6 +160,7 @@ def build_coreset(
         "layers": list(layers),
         "grid": [grid_h, grid_w],
         "dim": dim,
+        "recentered": True,
         "n_images": n_images,
         "ratio": ratio,
         "proj_dim": proj_dim,

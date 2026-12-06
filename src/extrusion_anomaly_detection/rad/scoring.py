@@ -3,10 +3,9 @@ import math
 import torch
 import torch.nn.functional as F
 
-K = 10
+K = 16
 RHO = 1
-POOL = "mean"
-TOP_PERCENT = 0.01
+POOL = "top5"
 IMAGE_SIZE = 512
 
 
@@ -93,10 +92,10 @@ def anomaly_map(patch_scores):
 
 
 def image_score(amap, pool=POOL):
-    """Reduce an anomaly map to a 0-dim tensor: top 1% mean, max or mean."""
+    """Reduce an anomaly map to a 0-dim tensor: top<n> (mean of the top n%), max or mean."""
     values = amap.flatten()
-    if pool == "top1":
-        n = max(1, round(values.numel() * TOP_PERCENT))
+    if pool.startswith("top"):
+        n = max(1, round(values.numel() * int(pool[3:]) / 100))
         return values.topk(n).values.mean()
     if pool == "max":
         return values.max()

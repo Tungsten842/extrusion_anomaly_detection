@@ -17,7 +17,12 @@ from extrusion_anomaly_detection.rad.scoring import (
 )
 
 MODEL_ID = "facebook/dinov3-vitb16-pretrain-lvd1689m"
-LAYERS = (4, 7, 10, 12)
+LAYERS = (10, 12)
+
+
+def recenter(patches):
+    """patches [B, H, W, D] minus the mean patch of each image, l2-normalized."""
+    return F.normalize(patches - patches.mean(dim=(1, 2), keepdim=True), dim=-1)
 
 
 def load_processor(model_id=MODEL_ID):
@@ -59,7 +64,8 @@ class FeatureExtractor(nn.Module):
     def extract(self, pixel_values):
         """pixel_values: float [B, 3, H, W], as from collate().
 
-        Returns cls [B, D] and patches {layer: [B, H/p, W/p, D]}, all l2-normalized.
+        Returns cls [B, D] l2-normalized and patches {layer: [B, H/p, W/p, D]},
+        l2-normalized and recentered (see recenter()).
         """
         b, _, h, w = pixel_values.shape
         grid_h, grid_w = h // self.patch_size, w // self.patch_size
@@ -78,7 +84,7 @@ class FeatureExtractor(nn.Module):
         for layer in self.layers:
             tokens = hidden_states[layer][:, self.n_prefix :]
             tokens = tokens.reshape(b, grid_h, grid_w, self.hidden_size)
-            patches[layer] = F.normalize(tokens.float(), dim=-1)
+            patches[layer] = recenter(F.normalize(tokens.float(), dim=-1))
 
         return cls, patches
 
@@ -140,8 +146,8 @@ class RADScorer(nn.Module):
 class RADModel(nn.Module):
     """RAD anomaly detector: pixel_values -> anomaly scores, higher = more anomalous.
 
-    coreset=False scores against the full memory bank (~90 ms per image,
-    backbone included), coreset=True against the 10% coreset (~70 ms per image).
+    coreset=False scores against the full memory bank (~60 ms per image,
+    backbone included), coreset=True against the 10% coreset (~40 ms per image).
     bank_dir overrides the default bank path; k, rho and pool default to
     scoring.py. The model is built on cpu; move it with .to(device). On cuda
     pass dtype=torch.float16: the banks were extracted with the backbone in fp16.
@@ -158,6 +164,8 @@ class RADModel(nn.Module):
     ):
         super().__init__()
         bank = open_bank(coreset, bank_dir)
+        if not bank.meta.get("recentered"):
+            raise ValueError("bank built without recentered patches: rebuild it")
         self.extractor = FeatureExtractor(
             model_id=bank.meta["model_id"], layers=bank.meta["layers"], dtype=dtype
         )

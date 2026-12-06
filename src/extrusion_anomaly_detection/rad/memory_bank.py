@@ -78,6 +78,7 @@ def build_memory_bank(dataset, extractor, out_dir, batch_size=BATCH_SIZE):
         "layers": list(extractor.layers),
         "grid": grid,
         "dim": extractor.hidden_size,
+        "recentered": True,
         "n_images": n,
         "img_paths": [row["img_path"] for row in dataset.rows],
     }
