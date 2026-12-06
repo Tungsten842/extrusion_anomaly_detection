@@ -6,6 +6,8 @@ from torchcodec.encoders import JpegEncoder
 from torchvision.transforms import v2
 from tqdm import tqdm
 
+EXCLUDED_OBJECTS = ["4m1_good_C"]
+
 
 def process_image(img_path, output_path, transform):
     image = decode_image(img_path)
@@ -122,6 +124,7 @@ def main():
 
     # a few normal images have no copy letter, so their object is unknown
     df = df.filter((pl.col("label") == 1) | (pl.col("copy") != "X"))
+    df = df.filter(~pl.col("object").is_in(EXCLUDED_OBJECTS))
 
     df = assign_splits(df, seed)
 
