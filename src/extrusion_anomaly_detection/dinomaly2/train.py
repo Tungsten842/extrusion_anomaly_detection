@@ -3,6 +3,7 @@ from functools import partial
 from pathlib import Path
 
 import torch
+import torch.nn.functional as F
 from torch import nn
 from torch.optim import Adam
 from torch.utils.data import DataLoader, default_collate
@@ -29,7 +30,7 @@ class CosineDistance(nn.CosineSimilarity):
 
 
 class EarlyStopping:
-    def __init__(self, model, patience=3):
+    def __init__(self, model, patience=5):
         self.model = model
         self.patience = patience
         self.iteration = 0
@@ -62,7 +63,7 @@ class Trainer:
         self.model.train()
 
         params = [p for p in self.model.parameters() if p.requires_grad]
-        self.optimizer = Adam(params, lr=5e-4)
+        self.optimizer = Adam(params, lr=1e-3)
 
         self.loss_fn = CosineDistance(dim=-1)
 
@@ -84,6 +85,7 @@ class Trainer:
             num_workers=1,
             shuffle=True,
             pin_memory=True,
+            persistent_workers=True,
         )
 
         eval_dataset = Adam3DDataset(split="val")
@@ -93,6 +95,7 @@ class Trainer:
             batch_size=16,
             num_workers=1,
             pin_memory=True,
+            persistent_workers=True,
         )
 
         test_dataset = Adam3DDataset(split="test")
@@ -105,7 +108,7 @@ class Trainer:
         )
 
     def fit(self):
-        pbar_epoch = tqdm(range(10), desc="epoch")
+        pbar_epoch = tqdm(range(40), desc="epoch")
         for epoch in pbar_epoch:
             self.model.train()
             pbar = tqdm(self.train_dataloader, desc="train")
