@@ -14,7 +14,7 @@ from extrusion_anomaly_detection.rad.bank import CoresetBank
 from extrusion_anomaly_detection.rad.memory_bank import BATCH_SIZE, make_loader
 from extrusion_anomaly_detection.rad.model import FeatureExtractor
 
-CORESET_RATIO = 0.01
+CORESET_RATIO = 0.1
 PROJ_DIM = 128
 SEED = 0
 NORM_CHUNK = 1 << 20
