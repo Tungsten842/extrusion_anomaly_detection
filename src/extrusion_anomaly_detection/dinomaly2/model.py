@@ -132,9 +132,7 @@ class Dinomaly2(nn.Module):
         # Get 8 middle layers
         encoder_layers = torch.stack(outputs.hidden_states[3:11], dim=1)
 
-        # Context-Aware Recentering
-        cls = encoder_layers[:, :, :1, :]
-        encoder_layers = encoder_layers[:, :, 5:, :] - cls
+        encoder_layers = encoder_layers[:, :, 5:, :]
 
         encoder_groups = torch.stack(
             [
