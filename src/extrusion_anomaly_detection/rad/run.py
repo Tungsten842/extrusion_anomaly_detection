@@ -20,7 +20,7 @@ def main():
     parser.add_argument("--coreset", action="store_true")
     parser.add_argument("--k", type=int, default=K)
     parser.add_argument("--rho", type=int, default=RHO)
-    parser.add_argument("--pool", choices=["top1", "max", "mean"], default=POOL)
+    parser.add_argument("--pool", choices=["top1", "top5", "max", "mean"], default=POOL)
     args = parser.parse_args()
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
